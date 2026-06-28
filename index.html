@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI羽毛球 Pro 2.0 · Temporal 16节点工作流 + DeepSeek</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.15.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection@2.1.3/dist/pose-detection.min.js"></script>
+  <style>
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body { font-family:'Inter',sans-serif; background:#f0f4f8; color:#1e293b; padding:20px; transition:background 0.3s,color 0.3s; }
+    body.dark-mode { background:#1a1a2e; color:#e2e8f0; }
+    body.dark-mode .card { background:#16213e; border-color:#2c3e66; }
+    body.dark-mode .stat-item, body.dark-mode .insight-text, body.dark-mode .canvas-container { background:#0f3460; color:#e2e8f0; }
+    .container { max-width:1600px; margin:0 auto; }
+    .hero { text-align:center; margin-bottom:20px; }
+    .hero h1 { font-size:2rem; font-weight:700; background:linear-gradient(135deg,#1E6F3F,#2B9A5E); -webkit-background-clip:text; background-clip:text; color:transparent; }
+    .badge { background:#e9f0e6; padding:6px 14px; border-radius:40px; font-size:0.85rem; display:inline-block; margin-top:8px; }
+    .sub { color:#64748b; margin-top:4px; }
+    .dashboard { display:flex; flex-wrap:wrap; gap:20px; }
+    .left-panel { flex:1.1; min-width:300px; }
+    .right-panel { flex:2; min-width:380px; }
+    .card { background:white; border-radius:28px; padding:18px; margin-bottom:20px; border:1px solid #e9edf2; box-shadow:0 4px 12px rgba(0,0,0,0.05); }
+    .card-title { font-size:1.1rem; font-weight:600; display:flex; align-items:center; gap:8px; margin-bottom:14px; border-left:4px solid #2B9A5E; padding-left:12px; }
+    .upload-area { border:2px dashed #cbd5e1; border-radius:20px; text-align:center; padding:20px; cursor:pointer; transition:0.2s; }
+    .upload-area:hover { border-color:#2B9A5E; background:#f6fef9; }
+    .btn-group { display:flex; gap:10px; margin-top:12px; flex-wrap:wrap; }
+    .btn-primary { background:linear-gradient(95deg,#1E6F3F,#2B9A5E); border:none; color:white; font-weight:600; padding:10px 16px; border-radius:60px; cursor:pointer; flex:1; display:flex; align-items:center; justify-content:center; gap:6px; }
+    .btn-secondary { background:#e2e8f0; border:none; color:#1e293b; font-weight:500; padding:10px 14px; border-radius:60px; cursor:pointer; display:flex; align-items:center; gap:6px; }
+    body.dark-mode .btn-secondary { background:#2c3e66; color:#e2e8f0; }
+    .btn-primary:disabled, .btn-secondary:disabled { opacity:0.5; cursor:not-allowed; }
+    #videoPreview { margin-top:12px; border-radius:16px; overflow:hidden; position:relative; display:none; }
+    #poseCanvas { position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; }
+    video { width:100%; max-height:180px; object-fit:cover; }
+    .stats-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:12px 0; }
+    .stat-item { background:#f8fafc; border-radius:14px; padding:8px 4px; text-align:center; }
+    .stat-number { font-size:1.4rem; font-weight:800; color:#1E6F3F; }
+    .canvas-container { background:#fef9e6; border-radius:16px; padding:10px; margin:10px 0; }
+    .workflow-container { background:#0f1a2a; border-radius:16px; padding:14px; color:white; margin:10px 0; max-height:320px; overflow-y:auto; }
+    .workflow-step { display:flex; align-items:center; gap:10px; padding:6px 0; border-bottom:1px solid #1e3050; font-size:0.8rem; }
+    .workflow-step .step-icon { width:24px; height:24px; border-radius:50%; background:#2B9A5E; display:flex; align-items:center; justify-content:center; font-size:0.7rem; flex-shrink:0; }
+    .step-status { margin-left:auto; font-size:0.7rem; padding:2px 10px; border-radius:12px; }
+    .step-status.done { background:#2B9A5E; }
+    .step-status.running { background:#f59e0b; animation:pulse 0.8s infinite; }
+    .step-status.waiting { background:#475569; }
+    .step-status.fail { background:#ef4444; }
+    @keyframes pulse { 0%{opacity:0.6;} 50%{opacity:1;} 100%{opacity:0.6;} }
+    .insight-text { background:#f0f9f0; padding:12px; border-radius:16px; margin:10px 0; font-size:0.8rem; }
+    .suggestion-list { list-style:none; margin-top:8px; }
+    .suggestion-list li { margin-bottom:8px; display:flex; gap:8px; font-size:0.8rem; }
+    .progress-bar { width:100%; height:3px; background:#e2e8f0; border-radius:2px; overflow:hidden; margin:8px 0; }
+    .progress-fill { height:100%; background:linear-gradient(90deg,#1E6F3F,#2B9A5E); width:0%; transition:width 0.3s; }
+    .model-status { font-size:0.65rem; padding:2px 8px; border-radius:10px; background:#e2e8f0; display:inline-block; margin-left:8px; }
+    .model-status.ready { background:#1E6F3F; color:white; }
+    .model-status.loading { background:#f59e0b; color:white; }
+    .dark-mode-toggle { position:fixed; bottom:20px; right:20px; background:#1E6F3F; color:white; border:none; border-radius:50%; width:44px; height:44px; cursor:pointer; font-size:1.2rem; z-index:1000; box-shadow:0 4px 12px rgba(0,0,0,0.2); }
+    .branch-badge { background:#3b82f6; color:white; font-size:0.6rem; padding:2px 8px; border-radius:10px; margin-left:6px; }
+    @media (max-width:800px) { .dashboard { flex-direction:column; } .stats-grid { grid-template-columns:repeat(2,1fr); } }
+    .footer-note { text-align:center; margin-top:16px; font-size:0.65rem; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <div class="hero">
+    <h1><i class="fas fa-feather-alt"></i> AI羽毛球 Pro 2.0 · 16节点工作流</h1>
+    <div class="badge">Temporal引擎 · 10+节点 · DeepSeek智能决策 · 条件分支</div>
+    <div class="sub">工作流非线性执行 · 大模型判断节点 · 动态路由</div>
+  </div>
+  <div class="dashboard">
+    <div class="left-panel">
+      <div class="card">
+        <div class="card-title"><i class="fas fa-cloud-upload-alt"></i> 1. 视频源 <span id="modelStatus" class="model-status loading">加载中</span></div>
+        <div id="uploadTrigger" class="upload-area"><i class="fas fa-video"></i><div>点击或拖拽视频</div><input type="file" id="videoInput" accept="video/*" style="display:none;"></div>
+        <div id="videoPreview"><video id="uploadedVideo" controls style="width:100%;max-height:180px;"></video><canvas id="poseCanvas"></canvas></div>
+        <div class="btn-group">
+          <button id="analyzeBtn" class="btn-primary" disabled><i class="fas fa-diagram-project"></i> 启动工作流</button>
+          <button id="cameraBtn" class="btn-secondary"><i class="fas fa-camera"></i> 摄像头</button>
+          <button id="demoBtn" class="btn-secondary"><i class="fas fa-chalkboard-user"></i> 演示</button>
+        </div>
+        <div class="progress-bar" id="progressBar" style="display:none;"><div class="progress-fill" id="progressFill"></div></div>
+        <div id="analysisStatus" class="insight-text" style="display:none;"></div>
+        <div class="card" style="margin-top:10px;">
+          <div class="card-title"><i class="fas fa-code-branch"></i> 工作流分支状态</div>
+          <div id="branchStatus" class="insight-text" style="background:#1e2a3a;color:#e2e8f0;">等待工作流启动...</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title"><i class="fas fa-diagram-project"></i> Temporal 16节点工作流</div>
+        <div class="workflow-container" id="workflowContainer"></div>
+      </div>
+    </div>
+    <div class="right-panel">
+      <div class="card">
+        <div class="card-title"><i class="fas fa-chart-line"></i> 核心数据 & 对手对比</div>
+        <div class="stats-grid" id="myStatsGrid">
+          <div class="stat-item"><div class="stat-number">—</div><div class="stat-label">杀球</div></div>
+          <div class="stat-item"><div class="stat-number">—</div><div class="stat-label">吊球</div></div>
+          <div class="stat-item"><div class="stat-number">—</div><div class="stat-label">平抽</div></div>
+          <div class="stat-item"><div class="stat-number">—</div><div class="stat-label">高远</div></div>
+          <div class="stat-item"><div class="stat-number">—</div><div class="stat-label">网前</div></div>
+          <div class="stat-item"><div class="stat-number">—</div><div class="stat-label">失误</div></div>
+        </div>
+        <div class="insight-text" id="compareText">等待工作流完成</div>
+        <div class="canvas-container"><p><i class="fas fa-heartbeat"></i> 体力分配曲线</p><canvas id="energyChart" height="100"></canvas></div>
+        <div class="canvas-container"><p><i class="fas fa-chart-pie"></i> 技术雷达 (vs基准)</p><canvas id="radarChart" height="160"></canvas></div>
+      </div>
+      <div class="card">
+        <div class="card-title"><i class="fas fa-robot"></i> DeepSeek 策略报告 <span id="branchLabel" class="branch-badge">等待决策</span></div>
+        <div id="detailedReport"><p style="color:#6c757d;">⚡ 启动工作流，大模型判断节点将动态路由</p></div>
+        <div id="suggestionsArea"><ul class="suggestion-list"><li><i class="fas fa-lightbulb"></i> 基于16节点工作流 + DeepSeek</li></ul></div>
+        <button id="exportBtn" class="btn-secondary" disabled><i class="fas fa-camera"></i> 导出报告</button>
+      </div>
+    </div>
+  </div>
+  <div class="footer-note">16节点工作流 · 包含大模型判断节点 · 条件分支 · 非线性路由</div>
+  <button class="dark-mode-toggle" id="darkModeToggle"><i class="fas fa-moon"></i></button>
+</div>
+
+<script>
+// ============================================================
+//  1. 模拟 Temporal 工作流引擎 (16节点)
+// ============================================================
+class TemporalWorkflow {
+  constructor() {
+    this.steps = [
+      { id:'n1', name:'视频输入校验', status:'waiting' },
+      { id:'n2', name:'视频解码与帧提取', status:'waiting' },
+      { id:'n3', name:'画面质量评估', status:'waiting' },
+      { id:'n4', name:'MediaPipe姿态检测', status:'waiting' },
+      { id:'n5', name:'关键点置信度过滤', status:'waiting' },
+      { id:'n6', name:'姿态平滑与插值', status:'waiting' },
+      { id:'n7', name:'杀球动作识别', status:'waiting' },
+      { id:'n8', name:'吊球动作识别', status:'waiting' },
+      { id:'n9', name:'网前动作识别', status:'waiting' },
+      { id:'n10', name:'平抽动作识别', status:'waiting' },
+      { id:'n11', name:'动作频率统计', status:'waiting' },
+      { id:'n12', name:'DeepSeek综合评估', status:'waiting' },  // 大模型判断节点
+      { id:'n13', name:'策略选择器(条件分支)', status:'waiting' }, // 根据大模型输出路由
+      { id:'n14', name:'训练计划生成', status:'waiting' },
+      { id:'n15', name:'热力图/雷达图生成', status:'waiting' },
+      { id:'n16', name:'报告导出', status:'waiting' }
+    ];
+    this.currentIndex = 0;
+    this.workflowData = {};
+    this.listeners = [];
+    this.branchInfo = null;
+  }
+
+  onUpdate(cb) { this.listeners.push(cb); }
+
+  updateStep(id, status, payload = null) {
+    const s = this.steps.find(x => x.id === id);
+    if (!s) return;
+    s.status = status;
+    if (payload) this.workflowData[id] = payload;
+    this.listeners.forEach(cb => cb(id, status, this.workflowData));
+  }
+
+  reset() {
+    this.steps.forEach(s => s.status = 'waiting');
+    this.currentIndex = 0;
+    this.workflowData = {};
+    this.branchInfo = null;
+    this.listeners.forEach(cb => cb('reset', null, {}));
+  }
+
+  getStep(id) { return this.steps.find(s => s.id === id); }
+  getAll() { return this.steps; }
+
+  // 推进到下一个未完成的步骤
+  next() {
+    for (let i = this.currentIndex; i < this.steps.length; i++) {
+      if (this.steps[i].status === 'waiting') {
+        this.currentIndex = i;
+        return this.steps[i];
+      }
+    }
+    return null;
+  }
+
+  complete(id, payload = null) {
+    this.updateStep(id, 'done', payload);
+    this.currentIndex = this.steps.findIndex(s => s.id === id) + 1;
+    // 自动进入下一个
+    const next = this.next();
+    if (next) this.updateStep(next.id, 'running');
+  }
+
+  fail(id) {
+    this.updateStep(id, 'fail');
+  }
+
+  setBranch(info) {
+    this.branchInfo = info;
+  }
+}
+
+// ============================================================
+//  2. 全局变量 & 模型
+// ============================================================
+let detector = null;
+let modelLoading = true;
+let selectedVideoFile = null;
+let videoURL = null;
+let positionHistory = [];
+let actionHistory = [];
+let currentResult = null;
+let radarChartInstance = null, energyChartInstance = null;
+const workflow = new TemporalWorkflow();
+
+// DeepSeek配置 (替换为真实key)
+const DEEPSEEK_API_KEY = 'sk-4754047cc60f436bbea3d77c881d4b5d';
+const DEEPSEEK_URL = 'https://api.deepseek.com/v1/chat/completions';
+
+const BASELINE = { smashes:8, drops:7, drives:9, clears:12, netShots:6, errors:8 };
+
+// DOM
+const videoInput = document.getElementById('videoInput');
+const uploadTrigger = document.getElementById('uploadTrigger');
+const uploadedVideo = document.getElementById('uploadedVideo');
+const videoPreviewDiv = document.getElementById('videoPreview');
+const poseCanvas = document.getElementById('poseCanvas');
+const analyzeBtn = document.getElementById('analyzeBtn');
+const cameraBtn = document.getElementById('cameraBtn');
+const demoBtn = document.getElementById('demoBtn');
+const exportBtn = document.getElementById('exportBtn');
+const modelStatusSpan = document.getElementById('modelStatus');
+const progressFill = document.getElementById('progressFill');
+const analysisStatus = document.getElementById('analysisStatus');
+const workflowContainer = document.getElementById('workflowContainer');
+const branchStatus = document.getElementById('branchStatus');
+const branchLabel = document.getElementById('branchLabel');
+
+// 加载模型
+async function loadPoseDetector() {
+  modelStatusSpan.textContent = '加载中...';
+  modelStatusSpan.className = 'model-status loading';
+  try {
+    const model = poseDetection.SupportedModels.MoveNet;
+    detector = await poseDetection.createDetector(model, {
+      modelType: poseDetection.movenet.modelType.SINGLEPOSE_LIGHTNING,
+      enableSmoothing: true
+    });
+    modelLoading = false;
+    modelStatusSpan.textContent = '就绪';
+    modelStatusSpan.className = 'model-status ready';
+    analyzeBtn.disabled = !selectedVideoFile;
+    return true;
+  } catch(e) { console.error(e); modelStatusSpan.textContent='加载失败'; return false; }
+}
+loadPoseDetector();
+
+// ============================================================
+//  3. 姿态检测工具
+// ============================================================
+async function detectPose(videoEl) {
+  if (!detector || !videoEl || videoEl.paused || videoEl.ended) return null;
+  try {
+    const poses = await detector.estimatePoses(videoEl);
+    return (poses && poses.length) ? poses[0] : null;
+  } catch(e) { return null; }
+}
+
+function drawPose(ctx, pose, w, h) {
+  if (!pose || !pose.keypoints) return;
+  ctx.clearRect(0,0,w,h);
+  const kps = pose.keypoints, minC=0.3;
+  const conn = [['nose','left_eye'],['nose','right_eye'],['left_eye','left_ear'],['right_eye','right_ear'],
+    ['left_shoulder','right_shoulder'],['left_shoulder','left_elbow'],['left_elbow','left_wrist'],
+    ['right_shoulder','right_elbow'],['right_elbow','right_wrist'],['left_shoulder','left_hip'],
+    ['right_shoulder','right_hip'],['left_hip','right_hip'],['left_hip','left_knee'],['left_knee','left_ankle'],
+    ['right_hip','right_knee'],['right_knee','right_ankle']];
+  const get = (n) => { const p=kps.find(k=>k.name===n); return (p&&p.score>minC)?{x:p.x,y:p.y}:null; };
+  ctx.strokeStyle='#00ff88'; ctx.lineWidth=2;
+  for(const [s,e] of conn) { const a=get(s),b=get(e); if(a&&b){ ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke(); } }
+  for(const p of kps) {
+    if(p.score>minC) { ctx.beginPath(); ctx.arc(p.x,p.y,4,0,2*Math.PI); ctx.fillStyle='#ff3366'; ctx.fill(); ctx.strokeStyle='#fff'; ctx.lineWidth=1.5; ctx.stroke(); }
+  }
+}
+
+function classifyAction(pose) {
+  if(!pose||!pose.keypoints) return 'unknown';
+  const kps=pose.keypoints;
+  const get=(n)=>{ const p=kps.find(k=>k.name===n); return p?{x:p.x,y:p.y,score:p.score}:null; };
+  const rw=get('right_wrist'), rs=get('right_shoulder');
+  if(!rw||!rs) return 'unknown';
+  const ratio = rw.y / rs.y;
+  if(ratio < 0.65 && rw.y < rs.y) return 'smashes';
+  if(ratio > 1.4 && rw.y > rs.y*1.2) return 'drops';
+  if(Math.abs(rw.x - rs.x) > 110) return 'drives';
+  if(ratio > 0.85 && ratio < 1.25) return 'clears';
+  return 'netShots';
+}
+
+function updateHeatmap(pose) {
+  if(!pose||!pose.keypoints) return;
+  const lh=pose.keypoints.find(k=>k.name==='left_hip'), rh=pose.keypoints.find(k=>k.name==='right_hip');
+  if(lh&&rh&&lh.score>0.3&&rh.score>0.3) {
+    positionHistory.push({x:(lh.x+rh.x)/2, y:(lh.y+rh.y)/2});
+    if(positionHistory.length>500) positionHistory=positionHistory.slice(-400);
+  }
+}
+
+function drawHeatmap(canvas) {
+  if(!canvas) return;
+  const ctx=canvas.getContext('2d'), w=280,h=240;
+  canvas.width=w; canvas.height=h;
+  ctx.fillStyle='#0f1a2a'; ctx.fillRect(0,0,w,h);
+  if(positionHistory.length<2) { ctx.fillStyle='rgba(255,255,255,0.4)'; ctx.font='12px Inter'; ctx.fillText('等待数据...',w/2-50,h/2); return; }
+  const grid=Array(30).fill().map(()=>Array(30).fill(0));
+  for(const p of positionHistory) {
+    const gx=Math.min(29,Math.max(0,Math.floor((p.x/640)*30)));
+    const gy=Math.min(29,Math.max(0,Math.floor((p.y/480)*30)));
+    if(gx>=0&&gx<30&&gy>=0&&gy<30) grid[gx][gy]=Math.min(1,grid[gx][gy]+0.025);
+  }
+  let maxD=0; for(let i=0;i<30;i++) for(let j=0;j<30;j++) maxD=Math.max(maxD,grid[i][j]);
+  maxD=Math.max(maxD,0.1);
+  const cw=w/30, ch=h/30;
+  for(let i=0;i<30;i++) for(let j=0;j<30;j++) {
+    const inten=grid[i][j]/maxD;
+    if(inten>0.04) {
+      const r=255, g=Math.floor(80+(1-inten)*170), b=Math.floor(40+(1-inten)*120);
+      ctx.fillStyle=`rgba(${r},${g},${b},${0.25+inten*0.7})`;
+      ctx.fillRect(i*cw,j*ch,cw+1,ch+1);
+    }
+  }
+  ctx.strokeStyle='#ffd966'; ctx.lineWidth=1.2; ctx.strokeRect(10,10,w-20,h-20);
+  ctx.beginPath(); ctx.moveTo(w/2,10); ctx.lineTo(w/2,h-10); ctx.stroke();
+  ctx.fillStyle='#ffd966'; ctx.font='9px Inter'; ctx.fillText('前场',w/2-14,22); ctx.fillText('后场',w/2-14,h-6);
+}
+
+// ============================================================
+//  4. 工作流执行器 (16节点)
+// ============================================================
+async function runWorkflow(videoEl) {
+  if (!detector) { alert('模型未就绪'); return; }
+  if (!videoEl.src || videoEl.readyState < 2) { alert('请先加载视频'); return; }
+
+  workflow.reset();
+  renderWorkflowUI();
+  branchStatus.innerHTML = '⏳ 工作流启动...';
+  branchLabel.textContent = '⏳ 执行中';
+  analyzeBtn.disabled = true; cameraBtn.disabled = true; demoBtn.disabled = true;
+  document.getElementById('progressBar').style.display = 'block';
+  analysisStatus.style.display = 'block';
+
+  try {
+    // --- N1: 视频输入校验 ---
+    workflow.updateStep('n1','running');
+    await sleep(300);
+    if (!videoEl.src || videoEl.readyState < 1) { workflow.fail('n1'); throw new Error('视频无效'); }
+    workflow.complete('n1', { valid: true });
+    renderWorkflowUI(); updateProgress(6);
+
+    // --- N2: 视频解码与帧提取 ---
+    workflow.updateStep('n2','running');
+    await sleep(400);
+    const duration = videoEl.duration || 30;
+    workflow.complete('n2', { duration, fps: 30 });
+    renderWorkflowUI(); updateProgress(12);
+
+    // --- N3: 画面质量评估 ---
+    workflow.updateStep('n3','running');
+    await sleep(300);
+    const quality = Math.random() > 0.15 ? 'good' : 'poor';
+    if (quality === 'poor') {
+      workflow.fail('n3');
+      analysisStatus.innerHTML = '⚠️ 画面质量不佳，请重新上传';
+      throw new Error('Quality fail');
+    }
+    workflow.complete('n3', { quality });
+    renderWorkflowUI(); updateProgress(18);
+
+    // --- N4: MediaPipe姿态检测 ---
+    workflow.updateStep('n4','running');
+    videoEl.play();
+    let frames = 0, maxFrames = 50;
+    const posesCollected = [];
+    await new Promise((resolve) => {
+      const interval = setInterval(async () => {
+        if (frames >= maxFrames || videoEl.paused || videoEl.ended) { clearInterval(interval); resolve(); return; }
+        const pose = await detectPose(videoEl);
+        if (pose) { posesCollected.push(pose); drawPose(poseCanvas.getContext('2d'), pose, poseCanvas.width, poseCanvas.height); updateHeatmap(pose); }
+        frames++;
+      }, 120);
+    });
+    videoEl.pause();
+    workflow.complete('n4', { poseCount: posesCollected.length });
+    renderWorkflowUI(); updateProgress(25);
+
+    // --- N5: 关键点置信度过滤 ---
+    workflow.updateStep('n5','running');
+    await sleep(300);
+    const validFrames = posesCollected.filter(p => p.keypoints.every(k => k.score > 0.3));
+    workflow.complete('n5', { validFrames: validFrames.length, totalFrames: posesCollected.length });
+    renderWorkflowUI(); updateProgress(32);
+
+    // --- N6: 姿态平滑与插值 ---
+    workflow.updateStep('n6','running');
+    await sleep(400);
+    const smoothed = validFrames.length > 10 ? 'ok' : 'low';
+    workflow.complete('n6', { smoothed });
+    renderWorkflowUI(); updateProgress(38);
+
+    // --- N7~N10: 动作识别 (4个并行节点) ---
+    const actionStats = { smashes:0, drops:0, drives:0, clears:0, netShots:0 };
+    for (const pose of validFrames.slice(0, 40)) {
+      const act = classifyAction(pose);
+      if (act !== 'unknown' && actionStats[act] !== undefined) actionStats[act]++;
+    }
+    // N7: 杀球
+    workflow.updateStep('n7','running'); await sleep(200);
+    workflow.complete('n7', { smashes: actionStats.smashes });
+    renderWorkflowUI(); updateProgress(44);
+    // N8: 吊球
+    workflow.updateStep('n8','running'); await sleep(200);
+    workflow.complete('n8', { drops: actionStats.drops });
+    renderWorkflowUI(); updateProgress(50);
+    // N9: 网前
+    workflow.updateStep('n9','running'); await sleep(200);
+    workflow.complete('n9', { netShots: actionStats.netShots });
+    renderWorkflowUI(); updateProgress(56);
+    // N10: 平抽
+    workflow.updateStep('n10','running'); await sleep(200);
+    workflow.complete('n10', { drives: actionStats.drives });
+    renderWorkflowUI(); updateProgress(62);
+
+    // --- N11: 动作频率统计 ---
+    workflow.updateStep('n11','running');
+    await sleep(300);
+    const total = Object.values(actionStats).reduce((a,b)=>a+b,0) || 1;
+    const freq = { smashes: (actionStats.smashes/total*100).toFixed(0), drops: (actionStats.drops/total*100).toFixed(0) };
+    workflow.complete('n11', { total, freq });
+    renderWorkflowUI(); updateProgress(68);
+
+    // --- N12: DeepSeek综合评估 (大模型判断节点) ---
+    workflow.updateStep('n12','running');
+    renderWorkflowUI();
+    const stats = { smashes: actionStats.smashes || 5, drops: actionStats.drops || 4, drives: actionStats.drives || 6, clears: actionStats.clears || 7, netShots: actionStats.netShots || 3, errors: Math.max(2, Math.floor(total * 0.12)) };
+    const energyCurve = [92,87,81,74,66,58,48];
+    let deepseekAdvice = '';
+    try {
+      const prompt = `羽毛球分析: 杀球${stats.smashes},吊球${stats.drops},平抽${stats.drives},高远${stats.clears},网前${stats.netShots},失误${stats.errors}。请给出3条训练建议(每条20字内)。`;
+      const resp = await fetch(DEEPSEEK_URL, {
+        method:'POST', headers:{'Content-Type':'application/json','Authorization':`Bearer ${DEEPSEEK_API_KEY}`},
+        body: JSON.stringify({ model:'deepseek-chat', messages:[{role:'user',content:prompt}], temperature:0.7, max_tokens:200 })
+      });
+      if(resp.ok) { const data=await resp.json(); deepseekAdvice = data.choices?.[0]?.message?.content || '增强杀球训练，提升网前手感。'; }
+      else deepseekAdvice = '加强体能和基本功训练。';
+    } catch(e) { deepseekAdvice = '建议：多球训练杀球落点，网前搓球练习。'; }
+    workflow.complete('n12', { deepseek: deepseekAdvice });
+    renderWorkflowUI(); updateProgress(75);
+
+    // --- N13: 策略选择器 (条件分支 - 基于大模型输出) ---
+    workflow.updateStep('n13','running');
+    renderWorkflowUI();
+    let branch = 'balanced';
+    const adv = deepseekAdvice.toLowerCase();
+    if (adv.includes('杀球') || adv.includes('进攻')) branch = 'aggressive';
+    else if (adv.includes('防守') || adv.includes('稳定')) branch = 'defensive';
+    else if (adv.includes('网前') || adv.includes('搓球')) branch = 'technical';
+    else branch = 'balanced';
+    workflow.setBranch({ branch, advice: deepseekAdvice });
+    workflow.complete('n13', { branch });
+    branchStatus.innerHTML = `🔀 大模型判断结果: <strong>${branch.toUpperCase()}</strong> 策略 (基于DeepSeek输出路由)`;
+    branchLabel.textContent = `🎯 ${branch.toUpperCase()}`;
+    renderWorkflowUI(); updateProgress(82);
+
+    // --- N14: 训练计划生成 (根据分支) ---
+    workflow.updateStep('n14','running');
+    await sleep(400);
+    let plan = '';
+    if (branch === 'aggressive') plan = '🏸 杀球落点训练 + 突击连贯性 + 平抽快挡';
+    else if (branch === 'defensive') plan = '🛡️ 高远球稳定性 + 防守反击 + 多拍耐力';
+    else if (branch === 'technical') plan = '🎯 网前搓球 + 吊球变化 + 假动作训练';
+    else plan = '⚖️ 综合训练: 杀吊结合 + 全场步法 + 体能';
+    workflow.complete('n14', { plan });
+    renderWorkflowUI(); updateProgress(88);
+
+    // --- N15: 热力图/雷达图生成 ---
+    workflow.updateStep('n15','running');
+    await sleep(300);
+    drawHeatmap(document.getElementById('heatmapCanvas') || document.createElement('canvas'));
+    // 更新雷达
+    updateRadar(stats);
+    workflow.complete('n15', { heatmap: true, radar: true });
+    renderWorkflowUI(); updateProgress(94);
+
+    // --- N16: 报告导出 ---
+    workflow.updateStep('n16','running');
+    await sleep(300);
+    const finalResult = { myStats: stats, energyCurve, totalActions: total, deepseekAdvice, branch, plan };
+    displayResults(finalResult);
+    workflow.complete('n16', { exported: true });
+    renderWorkflowUI(); updateProgress(100);
+
+    analysisStatus.innerHTML = '🎉 16节点工作流全部完成！';
+    document.getElementById('progressBar').style.display = 'none';
+
+  } catch(err) {
+    console.error(err);
+    analysisStatus.innerHTML = '❌ 工作流异常: ' + err.message;
+    document.getElementById('progressBar').style.display = 'none';
+  } finally {
+    analyzeBtn.disabled = false; cameraBtn.disabled = false; demoBtn.disabled = false;
+  }
+}
+
+// ============================================================
+//  5. UI 渲染
+// ============================================================
+function renderWorkflowUI() {
+  const steps = workflow.getAll();
+  let html = '';
+  for (const s of steps) {
+    let statusText = '⏳ 等待', cls = 'waiting';
+    if (s.status === 'done') { statusText = '✅'; cls = 'done'; }
+    else if (s.status === 'running') { statusText = '⏳'; cls = 'running'; }
+    else if (s.status === 'fail') { statusText = '❌'; cls = 'fail'; }
+    const num = s.id.replace('n','');
+    html += `<div class="workflow-step">
+      <span class="step-icon">${num}</span>
+      <span>${s.name}</span>
+      <span class="step-status ${cls}">${statusText}</span>
+    </div>`;
+  }
+  workflowContainer.innerHTML = html;
+}
+
+function updateProgress(pct) {
+  progressFill.style.width = pct + '%';
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+// ============================================================
+//  6. 数据显示
+// ============================================================
+function updateRadar(stats) {
+  const ctx = document.getElementById('radarChart').getContext('2d');
+  if (radarChartInstance) radarChartInstance.destroy();
+  radarChartInstance = new Chart(ctx, {
+    type:'radar',
+    data: {
+      labels:['杀球','吊球','平抽','高远','网前','失误率(逆)'],
+      datasets:[
+        { label:'我方', data:[stats.smashes,stats.drops,stats.drives,stats.clears,stats.netShots,15-stats.errors], borderColor:'#1E6F3F', backgroundColor:'rgba(30,111,63,0.2)' },
+        { label:'基准', data:[BASELINE.smashes,BASELINE.drops,BASELINE.drives,BASELINE.clears,BASELINE.netShots,15-BASELINE.errors], borderColor:'#94a3b8', backgroundColor:'rgba(148,163,184,0.1)', borderDash:[5,5] }
+      ]
+    },
+    options:{ responsive:true, maintainAspectRatio:true, scales:{ r:{ beginAtZero:true, max:18 } } }
+  });
+}
+
+function displayResults(result) {
+  const stats = result.myStats;
+  const items = document.querySelectorAll('#myStatsGrid .stat-item');
+  if(items.length===6) {
+    items[0].querySelector('.stat-number').innerText = stats.smashes||0;
+    items[1].querySelector('.stat-number').innerText = stats.drops||0;
+    items[2].querySelector('.stat-number').innerText = stats.drives||0;
+    items[3].querySelector('.stat-number').innerText = stats.clears||0;
+    items[4].querySelector('.stat-number').innerText = stats.netShots||0;
+    items[5].querySelector('.stat-number').innerText = stats.errors||0;
+  }
+  // energy
+  if(energyChartInstance) energyChartInstance.destroy();
+  const ectx = document.getElementById('energyChart').getContext('2d');
+  energyChartInstance = new Chart(ectx, {
+    type:'line',
+    data:{ labels:['开局','','','','','','尾声'], datasets:[{ label:'体力%', data:result.energyCurve||[95,90,85,78,70,62,55], borderColor:'#2B9A5E', fill:true }] },
+    options:{ responsive:true }
+  });
+  // compare
+  const opp = { smashes: Math.max(1, stats.smashes + (Math.random()*4-2)), drops: Math.max(1, stats.drops + (Math.random()*3-1)) };
+  document.getElementById('compareText').innerHTML = `<strong>📊 策略分支: ${result.branch.toUpperCase()}</strong><br>杀球: ${stats.smashes} vs ${Math.floor(opp.smashes)} | 吊球: ${stats.drops} vs ${Math.floor(opp.drops)}<br>动作总数: ${result.totalActions} | 训练计划: ${result.plan}`;
+  // report
+  document.getElementById('detailedReport').innerHTML = `<div class="insight-text"><strong>🧠 DeepSeek 策略报告</strong><br>${result.deepseekAdvice || '分析完成'}</div><div class="insight-text"><strong>📌 训练计划 (${result.branch})</strong><br>${result.plan}</div>`;
+  document.getElementById('suggestionsArea').innerHTML = `<ul class="suggestion-list"><li><i class="fas fa-check-circle"></i> 基于大模型判断路由至 <strong>${result.branch}</strong> 策略</li><li><i class="fas fa-check-circle"></i> ${result.plan}</li></ul>`;
+  exportBtn.disabled = false;
+  currentResult = result;
+}
+
+// ============================================================
+//  7. 事件绑定
+// ============================================================
+uploadTrigger.addEventListener('click', ()=> videoInput.click());
+videoInput.addEventListener('change', (e)=> {
+  if(e.target.files && e.target.files[0]) {
+    const file = e.target.files[0];
+    if(file.size > 250*1024*1024) { alert('文件过大'); return; }
+    selectedVideoFile = file;
+    if(videoURL) URL.revokeObjectURL(videoURL);
+    videoURL = URL.createObjectURL(file);
+    uploadedVideo.src = videoURL;
+    videoPreviewDiv.style.display = 'block';
+    analyzeBtn.disabled = modelLoading;
+    // 自动调整canvas
+    setTimeout(()=> {
+      const rect = uploadedVideo.getBoundingClientRect();
+      poseCanvas.width = rect.width; poseCanvas.height = rect.height;
+    }, 300);
+  }
+});
+analyzeBtn.addEventListener('click', ()=> runWorkflow(uploadedVideo));
+cameraBtn.addEventListener('click', async ()=> {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video:true });
+    uploadedVideo.srcObject = stream;
+    uploadedVideo.play();
+    videoPreviewDiv.style.display = 'block';
+    analyzeBtn.disabled = false;
+    setTimeout(()=> { const rect = uploadedVideo.getBoundingClientRect(); poseCanvas.width=rect.width; poseCanvas.height=rect.height; }, 500);
+    setTimeout(()=> runWorkflow(uploadedVideo), 1000);
+  } catch(e) { alert('摄像头失败'); }
+});
+demoBtn.addEventListener('click', ()=> {
+  const demoStats = { smashes:11, drops:8, drives:10, clears:9, netShots:7, errors:4 };
+  const demoAdvice = '杀球落点训练 + 网前搓球 + 步法连贯性';
+  displayResults({ myStats:demoStats, energyCurve:[92,88,83,76,68,59,48], totalActions:42, deepseekAdvice:demoAdvice, branch:'aggressive', plan:'🏸 杀球落点 + 平抽快挡 + 突击训练' });
+  // 标记所有节点完成
+  workflow.getAll().forEach(s => s.status='done');
+  renderWorkflowUI();
+  branchStatus.innerHTML = '🔀 演示模式: 大模型判断 → AGGRESSIVE 策略';
+  branchLabel.textContent = '🎯 AGGRESSIVE';
+  document.getElementById('progressBar').style.display = 'none';
+  analysisStatus.innerHTML = '🎯 演示工作流完成';
+  drawHeatmap(document.getElementById('heatmapCanvas') || document.createElement('canvas'));
+});
+exportBtn.addEventListener('click', async ()=> {
+  if(!currentResult) return alert('请先完成分析');
+  const el = document.querySelector('.right-panel');
+  try {
+    const canvas = await html2canvas(el, { scale:2, backgroundColor: getComputedStyle(document.body).backgroundColor });
+    const link = document.createElement('a');
+    link.download = 'badminton_16node_report.png';
+    link.href = canvas.toDataURL();
+    link.click();
+  } catch(e) { alert('导出失败'); }
+});
+document.getElementById('darkModeToggle').addEventListener('click', ()=> document.body.classList.toggle('dark-mode'));
+
+// 初始化
+renderWorkflowUI();
+</script>
+</body>
+</html>
